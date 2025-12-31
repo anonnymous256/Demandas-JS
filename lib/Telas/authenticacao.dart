@@ -1,38 +1,76 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'demandar.dart'; // Tela padrão para usuários
-import 'Vizualizaradmin.dart'; // Tela alternativa para admin
+
+import 'demandar.dart'; // Tela padrão
+import 'Vizualizaradmin.dart'; // Tela admin
 
 class AuthScreen extends StatefulWidget {
+  const AuthScreen({Key? key}) : super(key: key);
+
   @override
-  _AuthScreenState createState() => _AuthScreenState();
+  State<AuthScreen> createState() => _AuthScreenState();
 }
 
 class _AuthScreenState extends State<AuthScreen> {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _nomeController = TextEditingController();
-  bool isLogin = true;
 
-  void _submit() async {
+  bool isLogin = true;
+  bool isLoading = false;
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    _nomeController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_emailController.text.isEmpty ||
+        _passwordController.text.isEmpty ||
+        (!isLogin && _nomeController.text.isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Preencha todos os campos'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    setState(() => isLoading = true);
+
     try {
       if (isLogin) {
-        // Login
-        UserCredential userCredential = await _auth.signInWithEmailAndPassword(
-          email: _emailController.text,
-          password: _passwordController.text,
+        /// 🔐 LOGIN
+        UserCredential userCredential =
+            await _auth.signInWithEmailAndPassword(
+          email: _emailController.text.trim(),
+          password: _passwordController.text.trim(),
         );
 
+        if (!mounted) return;
+
         final uid = userCredential.user?.uid;
-        final doc = await _firestore.collection('usuarios').doc(uid).get();
+        if (uid == null) throw Exception('Usuário inválido');
+
+        final doc =
+            await _firestore.collection('usuarios').doc(uid).get();
+
+        if (!mounted) return;
 
         bool isAdmin = false;
-        if (doc.exists) {
-          // Verifica se o campo admin é booleano ou string
-          final adminField = doc['admin'];
+
+        if (doc.exists && doc.data() != null) {
+          final data = doc.data()!;
+          final adminField = data['admin'];
+
           if (adminField is bool) {
             isAdmin = adminField;
           } else if (adminField is String) {
@@ -40,41 +78,86 @@ class _AuthScreenState extends State<AuthScreen> {
           }
         }
 
-        if (isAdmin) {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => AdminDashboardScreen()),
-          );
-        } else {
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (context) => DemandasScreen()),
-          );
-        }
+        if (!mounted) return;
 
-        print('Usuário logado: ${userCredential.user?.email}, Admin: $isAdmin');
-
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) =>
+                isAdmin ? AdminDashboardScreen() : DemandasScreen(),
+          ),
+        );
       } else {
-        // Cadastro
-        UserCredential userCredential = await _auth.createUserWithEmailAndPassword(
-          email: _emailController.text,
-          password: _passwordController.text,
+        /// 📝 CADASTRO
+        UserCredential userCredential =
+            await _auth.createUserWithEmailAndPassword(
+          email: _emailController.text.trim(),
+          password: _passwordController.text.trim(),
         );
 
-        await _firestore.collection('usuarios').doc(userCredential.user?.uid).set({
-          'email': _emailController.text,
-          'nome': _nomeController.text,
-          'senha': _passwordController.text,
-          'admin': false, // padrão para novo usuário
+        if (!mounted) return;
+
+        await _firestore
+            .collection('usuarios')
+            .doc(userCredential.user!.uid)
+            .set({
+          'email': _emailController.text.trim(),
+          'nome': _nomeController.text.trim(),
+          'admin': false,
+          'createdAt': FieldValue.serverTimestamp(),
         });
 
-        print('Usuário cadastrado: ${userCredential.user?.email}, Nome: ${_nomeController.text}');
+        if (!mounted) return;
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Cadastro realizado com sucesso!'),
+            backgroundColor: Colors.green,
+          ),
+        );
+
+        setState(() => isLogin = true);
       }
-    } catch (e) {
-      print('Erro: $e');
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+
+      String message = 'Erro ao autenticar';
+
+      switch (e.code) {
+        case 'user-not-found':
+          message = 'Usuário não encontrado';
+          break;
+        case 'wrong-password':
+          message = 'Senha incorreta';
+          break;
+        case 'email-already-in-use':
+          message = 'Email já está em uso';
+          break;
+        case 'weak-password':
+          message = 'Senha muito fraca';
+          break;
+        case 'invalid-email':
+          message = 'Email inválido';
+          break;
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Erro: $e'), backgroundColor: Colors.redAccent),
+        SnackBar(
+          content: Text(message),
+          backgroundColor: Colors.redAccent,
+        ),
       );
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Erro: ${e.toString()}'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => isLoading = false);
     }
   }
 
@@ -85,62 +168,66 @@ class _AuthScreenState extends State<AuthScreen> {
         title: Text(isLogin ? 'Login' : 'Cadastro'),
         backgroundColor: Colors.blueAccent,
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (!isLogin)
-              Column(
-                children: [
-                  TextField(
-                    controller: _nomeController,
-                    decoration: InputDecoration(
-                      labelText: 'Nome',
-                      border: OutlineInputBorder(),
-                      prefixIcon: Icon(Icons.person),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (!isLogin)
+                Column(
+                  children: [
+                    TextField(
+                      controller: _nomeController,
+                      decoration: const InputDecoration(
+                        labelText: 'Nome',
+                        border: OutlineInputBorder(),
+                        prefixIcon: Icon(Icons.person),
+                      ),
                     ),
-                  ),
-                  SizedBox(height: 16),
-                ],
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              TextField(
+                controller: _emailController,
+                decoration: const InputDecoration(
+                  labelText: 'Email',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.email),
+                ),
               ),
-            TextField(
-              controller: _emailController,
-              decoration: InputDecoration(
-                labelText: 'Email',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.email),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _passwordController,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Senha',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.lock),
+                ),
               ),
-            ),
-            SizedBox(height: 16),
-            TextField(
-              controller: _passwordController,
-              decoration: InputDecoration(
-                labelText: 'Senha',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.lock),
+              const SizedBox(height: 24),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: isLoading ? null : _submit,
+                  child: isLoading
+                      ? const CircularProgressIndicator(color: Colors.white)
+                      : Text(isLogin ? 'Entrar' : 'Cadastrar'),
+                ),
               ),
-              obscureText: true,
-            ),
-            SizedBox(height: 20),
-            ElevatedButton(
-              onPressed: _submit,
-              child: Text(isLogin ? 'Entrar' : 'Cadastrar'),
-              style: ElevatedButton.styleFrom(
-                foregroundColor: Colors.blueAccent,
-                padding: EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-                textStyle: TextStyle(fontSize: 16),
+              TextButton(
+                onPressed: isLoading
+                    ? null
+                    : () => setState(() => isLogin = !isLogin),
+                child: Text(
+                  isLogin
+                      ? 'Não tem conta? Cadastre-se'
+                      : 'Já tem conta? Fazer login',
+                ),
               ),
-            ),
-            TextButton(
-              onPressed: () {
-                setState(() {
-                  isLogin = !isLogin;
-                });
-              },
-              child: Text(isLogin ? 'Não tem uma conta? Cadastre-se' : 'Já tem uma conta? Faça login'),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

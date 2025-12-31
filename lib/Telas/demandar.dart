@@ -16,6 +16,8 @@ class _DemandasScreenState extends State<DemandasScreen> {
   final TextEditingController _nomeClienteController = TextEditingController();
   final TextEditingController _idClienteController = TextEditingController();
   final TextEditingController _informacoesController = TextEditingController();
+  final TextEditingController _observacaoController = TextEditingController();
+
   String? _empresaSelecionada;
   String? _tipoSelecionado;
 
@@ -28,7 +30,7 @@ class _DemandasScreenState extends State<DemandasScreen> {
     "Bahia"
   ];
 
-  List<String> tipos = []; // Lista para armazenar os tipos de demanda
+  List<String> tipos = [];
 
   @override
   void initState() {
@@ -44,42 +46,68 @@ class _DemandasScreenState extends State<DemandasScreen> {
   }
 
   void _submitDemanda() async {
-  try {
-    User? user = FirebaseAuth.instance.currentUser;
-    if (user != null) {
-      // Buscar o nome do atendente no Firestore
-      DocumentSnapshot userDoc =
-          await FirebaseFirestore.instance.collection('usuarios').doc(user.uid).get();
-
-      String nomeAtendente = '';
-      if (userDoc.exists && userDoc['nome'] != null) {
-        nomeAtendente = userDoc['nome'];
-      }
-
-      await FirebaseFirestore.instance.collection('demandas').add({
-        'atendente': nomeAtendente,
-        'email': user.email,
-        'nome_cliente': _nomeClienteController.text,
-        'id_cliente': _idClienteController.text,
-        'informacoes': _informacoesController.text,
-        'empresa': _empresaSelecionada,
-        'tipo': _tipoSelecionado,
-        'status': 'pendente',
-        'timestamp': FieldValue.serverTimestamp(),
-      });
-
-      print('Demanda salva com sucesso com atendente: $nomeAtendente');
-      _limparCampos();
+    // 🔒 VALIDAÇÃO DOS CAMPOS OBRIGATÓRIOS
+    if (_empresaSelecionada == null ||
+        _nomeClienteController.text.trim().isEmpty ||
+        _idClienteController.text.trim().isEmpty ||
+        _tipoSelecionado == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Preencha todos os campos obrigatórios (*)'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
     }
-  } catch (e) {
-    print('Erro ao salvar demanda: $e');
+
+    try {
+      User? user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        DocumentSnapshot userDoc = await FirebaseFirestore.instance
+            .collection('usuarios')
+            .doc(user.uid)
+            .get();
+
+        String nomeAtendente = '';
+        if (userDoc.exists && userDoc['nome'] != null) {
+          nomeAtendente = userDoc['nome'];
+        }
+
+        await FirebaseFirestore.instance.collection('demandas').add({
+          'atendente': nomeAtendente,
+          'email': user.email,
+          'nome_cliente': _nomeClienteController.text.trim(),
+          'id_cliente': _idClienteController.text.trim(),
+
+          // ✅ OPCIONAIS
+          'informacoes': _informacoesController.text.trim(),
+          'observacao': _observacaoController.text.trim(),
+
+          'empresa': _empresaSelecionada,
+          'tipo': _tipoSelecionado,
+          'status': 'pendente',
+          'timestamp': Timestamp.now(),
+        });
+
+        _limparCampos();
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Demanda cadastrada com sucesso'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      print('Erro ao salvar demanda: $e');
+    }
   }
-}
 
   void _limparCampos() {
     _nomeClienteController.clear();
     _idClienteController.clear();
     _informacoesController.clear();
+    _observacaoController.clear();
     setState(() {
       _empresaSelecionada = null;
       _tipoSelecionado = null;
@@ -90,22 +118,24 @@ class _DemandasScreenState extends State<DemandasScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Cadastrar Demandas'),
+        title: const Text('Cadastrar Demandas'),
         backgroundColor: Colors.blueAccent,
         actions: [
           IconButton(
             tooltip: 'Verificar demandas',
-            icon: Icon(Icons.list_alt),
+            icon: const Icon(Icons.list_alt),
             onPressed: () {
               Navigator.pushReplacement(
                 context,
-                MaterialPageRoute(builder: (context) => VerificarDemandasScreen()),
+                MaterialPageRoute(
+                  builder: (context) => VerificarDemandasScreen(),
+                ),
               );
             },
           ),
           IconButton(
             tooltip: 'Logout',
-            icon: Icon(Icons.logout),
+            icon: const Icon(Icons.logout),
             onPressed: () async {
               await FirebaseAuth.instance.signOut();
               Navigator.pushReplacement(
@@ -122,71 +152,91 @@ class _DemandasScreenState extends State<DemandasScreen> {
           children: [
             DropdownButtonFormField<String>(
               value: _empresaSelecionada,
-              onChanged: (newValue) => setState(() => _empresaSelecionada = newValue),
-              decoration: InputDecoration(
+              onChanged: (v) => setState(() => _empresaSelecionada = v),
+              decoration: const InputDecoration(
                 labelText: 'Empresa *',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.business),
               ),
               items: empresas
-                  .map((empresa) => DropdownMenuItem(value: empresa, child: Text(empresa)))
+                  .map((e) =>
+                      DropdownMenuItem(value: e, child: Text(e)))
                   .toList(),
             ),
-            SizedBox(height: 16),
+            const SizedBox(height: 16),
+
             TextFormField(
               controller: _nomeClienteController,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Nome do Cliente *',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.person),
               ),
             ),
-            SizedBox(height: 16),
+            const SizedBox(height: 16),
+
             TextFormField(
               controller: _idClienteController,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'ID do Cliente *',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.confirmation_number),
               ),
             ),
-            SizedBox(height: 16),
+            const SizedBox(height: 16),
+
             DropdownButtonFormField<String>(
               value: _tipoSelecionado,
-              onChanged: (newValue) => setState(() => _tipoSelecionado = newValue),
-              decoration: InputDecoration(
+              onChanged: (v) => setState(() => _tipoSelecionado = v),
+              decoration: const InputDecoration(
                 labelText: 'Tipo de Demanda *',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.category),
               ),
               items: tipos
-                  .map((tipo) => DropdownMenuItem(value: tipo, child: Text(tipo)))
+                  .map((t) =>
+                      DropdownMenuItem(value: t, child: Text(t)))
                   .toList(),
             ),
-            SizedBox(height: 16),
+            const SizedBox(height: 16),
+
             TextFormField(
               controller: _informacoesController,
               maxLines: 4,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Informações adicionais',
                 border: OutlineInputBorder(),
                 prefixIcon: Icon(Icons.info_outline),
               ),
             ),
-            SizedBox(height: 24),
+            const SizedBox(height: 16),
+
+            TextFormField(
+              controller: _observacaoController,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: 'Observação (opcional)',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.comment),
+              ),
+            ),
+            const SizedBox(height: 24),
+
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
                 onPressed: _submitDemanda,
-                child: Text('Enviar Demanda'),
                 style: ElevatedButton.styleFrom(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  textStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                   backgroundColor: Colors.blueAccent,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
+                ),
+                child: const Text(
+                  'Enviar Demanda',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
               ),
             ),
